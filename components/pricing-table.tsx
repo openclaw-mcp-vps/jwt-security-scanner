@@ -1,44 +1,54 @@
-"use client";
+import { CheckCircle2, ShieldAlert } from "lucide-react";
 
-import Script from "next/script";
-import { ShieldCheck, ScanSearch, Fingerprint } from "lucide-react";
+const planFeatures = [
+  "Unlimited JWT endpoint crawling across one production app",
+  "Weak-secret and algorithm-confusion detection with exploit evidence",
+  "Daily scheduled scans with alert-ready risk summaries",
+  "GitHub webhook trigger for scans on deploy",
+  "Detailed remediation guidance mapped to OWASP and CWE"
+];
 
-export function PricingTable({ checkoutUrl }: { checkoutUrl: string | null }) {
+export function PricingTable() {
   return (
-    <div className="card" style={{ padding: "1.2rem" }}>
-      <Script src="https://app.lemonsqueezy.com/js/lemon.js" strategy="afterInteractive" />
-
-      <div style={{ marginBottom: "1rem" }}>
-        <span className="badge">Security Tools</span>
-        <h3 style={{ margin: "0.75rem 0 0.4rem", fontSize: "1.5rem" }}>JWT Security Scanner Pro</h3>
-        <p className="muted" style={{ margin: 0 }}>
-          Continuous JWT vulnerability testing for fast-moving product teams.
-        </p>
+    <section id="pricing" className="rounded-2xl border border-slate-800 bg-slate-950/70 p-6 shadow-2xl shadow-slate-950/50 md:p-8">
+      <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div>
+          <h3 className="text-2xl font-semibold text-white md:text-3xl">Simple pricing for fast-moving teams</h3>
+          <p className="mt-2 max-w-2xl text-sm text-slate-300 md:text-base">
+            One plan built for Series A-C engineering teams that need security coverage without adding security headcount.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+          <ShieldAlert className="h-4 w-4" />
+          Includes continuous scan automation
+        </span>
       </div>
 
-      <p style={{ fontSize: "2rem", margin: "0.2rem 0 0.5rem" }}>
-        $14<span className="muted" style={{ fontSize: "1rem" }}>/month</span>
-      </p>
+      <div className="grid gap-6 md:grid-cols-[1.5fr_1fr]">
+        <ul className="space-y-3">
+          {planFeatures.map((feature) => (
+            <li key={feature} className="flex items-start gap-3 text-sm text-slate-200 md:text-base">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-cyan-300" />
+              <span>{feature}</span>
+            </li>
+          ))}
+        </ul>
 
-      <ul style={{ listStyle: "none", padding: 0, margin: "1rem 0", display: "grid", gap: "0.55rem" }}>
-        <li style={{ display: "flex", gap: "0.55rem", alignItems: "center" }}><ScanSearch size={16} /> Crawl up to 250 pages per scan</li>
-        <li style={{ display: "flex", gap: "0.55rem", alignItems: "center" }}><Fingerprint size={16} /> Weak secret and algorithm checks</li>
-        <li style={{ display: "flex", gap: "0.55rem", alignItems: "center" }}><ShieldCheck size={16} /> CI-ready JSON reports</li>
-      </ul>
-
-      {checkoutUrl ? (
-        <a href={checkoutUrl} className="btn btn-primary lemonsqueezy-button" style={{ display: "inline-block", width: "100%", textAlign: "center" }}>
-          Unlock Scanner Access
-        </a>
-      ) : (
-        <button className="btn btn-secondary" style={{ width: "100%" }} disabled>
-          Configure Lemon Squeezy product ID to enable checkout
-        </button>
-      )}
-
-      <p className="muted" style={{ marginTop: "0.75rem", marginBottom: 0, fontSize: "0.82rem" }}>
-        After payment, return to dashboard and click "Verify purchase access".
-      </p>
-    </div>
+        <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-5">
+          <p className="text-xs uppercase tracking-wider text-cyan-200">Starter Security Plan</p>
+          <div className="mt-2 flex items-end gap-1">
+            <span className="text-4xl font-bold text-white">$14</span>
+            <span className="pb-1 text-slate-300">/ month</span>
+          </div>
+          <p className="mt-2 text-sm text-slate-300">Hosted checkout. Cancel anytime. Upgrade as your app and threat surface grow.</p>
+          <a
+            href={process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK}
+            className="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300"
+          >
+            Buy Secure Access
+          </a>
+        </div>
+      </div>
+    </section>
   );
 }

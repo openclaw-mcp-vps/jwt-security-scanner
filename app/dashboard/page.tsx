@@ -1,102 +1,81 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { clearSession, getSession, refreshPaidCookie } from "@/lib/auth";
-import { getScansByUser } from "@/lib/database";
-import { getCheckoutUrl } from "@/lib/lemonsqueezy";
-import { PricingTable } from "@/components/pricing-table";
 
-async function logout() {
-  "use server";
-  await clearSession();
-  redirect("/");
-}
-
-async function verifyAccess() {
-  "use server";
-  const session = await getSession();
-  if (!session.email) {
-    redirect("/");
-  }
-  await refreshPaidCookie(session.email);
-  redirect("/dashboard");
-}
+import { listScans } from "@/lib/database";
 
 export default async function DashboardPage() {
-  const session = await getSession();
-  if (!session.email) {
-    redirect("/");
-  }
+  const scans = await listScans(25);
+  const latest = scans[0] ?? null;
 
-  const paid = session.paidCookie || (await refreshPaidCookie(session.email));
-  const scans = await getScansByUser(session.email);
-  const latest = scans.slice(0, 3);
+  const aggregate = scans.reduce(
+    (acc, scan) => {
+      acc.critical += scan.summary.critical;
+      acc.high += scan.summary.high;
+      acc.medium += scan.summary.medium;
+      acc.low += scan.summary.low;
+      acc.info += scan.summary.info;
+      return acc;
+    },
+    {
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+      info: 0
+    }
+  );
 
   return (
-    <main className="container" style={{ padding: "1.2rem 0 2rem" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-        <div>
-          <p className="muted" style={{ margin: 0 }}>Signed in as {session.email}</p>
-          <h1 style={{ margin: "0.3rem 0 0" }}>Security Dashboard</h1>
-        </div>
-        <div style={{ display: "flex", gap: "0.6rem" }}>
-          <Link href="/dashboard/scans" className="btn btn-primary">Open Scans</Link>
-          <form action={logout}>
-            <button className="btn btn-secondary" type="submit">Log out</button>
-          </form>
-        </div>
-      </header>
+    <section className="space-y-6">
+      <div className="grid gap-4 md:grid-cols-4">
+        <article className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+          <p className="text-xs uppercase tracking-wide text-slate-400">Total scans</p>
+          <p className="mt-2 text-3xl font-semibold text-white">{scans.length}</p>
+        </article>
 
-      <section style={{ marginTop: "1rem" }} className="grid-auto">
-        <article className="card" style={{ padding: "1rem" }}>
-          <p className="muted" style={{ margin: 0 }}>Total scans</p>
-          <p style={{ fontSize: "1.8rem", margin: "0.2rem 0 0" }}>{scans.length}</p>
+        <article className="rounded-xl border border-red-500/30 bg-red-500/10 p-4">
+          <p className="text-xs uppercase tracking-wide text-red-200">Critical findings</p>
+          <p className="mt-2 text-3xl font-semibold text-red-100">{aggregate.critical}</p>
         </article>
-        <article className="card" style={{ padding: "1rem" }}>
-          <p className="muted" style={{ margin: 0 }}>Access</p>
-          <p style={{ fontSize: "1.8rem", margin: "0.2rem 0 0" }}>{paid ? "Paid" : "Locked"}</p>
-        </article>
-        <article className="card" style={{ padding: "1rem" }}>
-          <p className="muted" style={{ margin: 0 }}>Critical findings (latest 3 scans)</p>
-          <p style={{ fontSize: "1.8rem", margin: "0.2rem 0 0" }}>
-            {latest.reduce((sum, scan) => sum + scan.vulnerabilities.filter((v) => v.severity === "critical").length, 0)}
-          </p>
-        </article>
-      </section>
 
-      {!paid ? (
-        <section style={{ marginTop: "1.2rem", display: "grid", gap: "0.8rem" }}>
-          <div className="card" style={{ padding: "1rem" }}>
-            <h2 style={{ marginTop: 0 }}>Unlock scanner execution</h2>
-            <p className="muted" style={{ margin: "0.6rem 0 0" }}>
-              Run checkout, then verify purchase to activate paid cookie access for this browser.
+        <article className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4">
+          <p className="text-xs uppercase tracking-wide text-orange-200">High findings</p>
+          <p className="mt-2 text-3xl font-semibold text-orange-100">{aggregate.high}</p>
+        </article>
+
+        <article className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-4">
+          <p className="text-xs uppercase tracking-wide text-cyan-200">Latest score</p>
+          <p className="mt-2 text-3xl font-semibold text-cyan-100">{latest ? `${latest.summary.securityScore}/100` : "--"}</p>
+        </article>
+      </div>
+
+      <article className="rounded-xl border border-slate-800 bg-slate-950/70 p-5">
+        <h2 className="text-lg font-semibold text-white">Latest scan</h2>
+
+        {latest ? (
+          <div className="mt-4 space-y-2 text-sm text-slate-300">
+            <p>
+              <span className="font-medium text-slate-100">Target:</span> {latest.targetUrl}
             </p>
-            <form action={verifyAccess} style={{ marginTop: "0.8rem" }}>
-              <button className="btn btn-secondary" type="submit">Verify purchase access</button>
-            </form>
+            <p>
+              <span className="font-medium text-slate-100">Status:</span> {latest.status}
+            </p>
+            <p>
+              <span className="font-medium text-slate-100">Pages scanned:</span> {latest.pagesScanned}
+            </p>
+            <p>
+              <span className="font-medium text-slate-100">Critical/High:</span> {latest.summary.critical}/{latest.summary.high}
+            </p>
+            <Link
+              href={`/dashboard/scans/${latest.id}`}
+              className="mt-3 inline-flex rounded-md border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-sm font-medium text-cyan-200 transition hover:border-cyan-400 hover:text-cyan-100"
+            >
+              Review findings
+            </Link>
           </div>
-          <div style={{ maxWidth: 500 }}>
-            <PricingTable checkoutUrl={getCheckoutUrl(session.email)} />
-          </div>
-        </section>
-      ) : (
-        <section style={{ marginTop: "1.2rem" }}>
-          <h2 style={{ margin: "0 0 0.6rem" }}>Recent scans</h2>
-          {latest.length === 0 ? (
-            <p className="muted">No scans yet. Start one from the scans page.</p>
-          ) : (
-            <div style={{ display: "grid", gap: "0.7rem" }}>
-              {latest.map((scan) => (
-                <Link href={`/dashboard/scans/${scan.id}`} className="card" style={{ padding: "0.9rem" }} key={scan.id}>
-                  <p style={{ margin: 0, fontWeight: 600 }}>{scan.targetUrl}</p>
-                  <p className="muted" style={{ margin: "0.45rem 0 0" }}>
-                    {scan.status} · {scan.vulnerabilities.length} findings · score {scan.summary?.score ?? "-"}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-    </main>
+        ) : (
+          <p className="mt-3 text-sm text-slate-300">No scans yet. Start your first scan from the Scans tab.</p>
+        )}
+      </article>
+    </section>
   );
 }

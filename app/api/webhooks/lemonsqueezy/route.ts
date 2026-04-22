@@ -1,39 +1,64 @@
-import { NextResponse } from "next/server";
-import { createPurchase } from "@/lib/database";
-import { parseWebhookPayload, verifyLemonWebhook } from "@/lib/lemonsqueezy";
+import { NextRequest, NextResponse } from "next/server";
 
-export const runtime = "nodejs";
+import { savePurchase } from "@/lib/database";
+import {
+  extractPurchaseFromWebhook,
+  verifyLemonSqueezyWebhookSignature,
+  verifyStripeWebhookSignature
+} from "@/lib/lemonsqueezy";
 
-export async function POST(request: Request) {
+export async function GET(): Promise<NextResponse> {
+  return NextResponse.json({
+    endpoint: "/api/webhooks/lemonsqueezy",
+    accepts: ["Stripe Payment Link webhook events", "LemonSqueezy order events"],
+    status: "ready"
+  });
+}
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
   const rawBody = await request.text();
-  const signature = request.headers.get("x-signature");
 
-  if (!verifyLemonWebhook(rawBody, signature)) {
+  if (!secret) {
+    return NextResponse.json({ error: "STRIPE_WEBHOOK_SECRET is not configured" }, { status: 500 });
+  }
+
+  const stripeSignature = request.headers.get("stripe-signature");
+  const lemonSignature = request.headers.get("x-signature");
+
+  let signatureValid = false;
+
+  if (stripeSignature) {
+    signatureValid = verifyStripeWebhookSignature(rawBody, stripeSignature, secret);
+  } else if (lemonSignature) {
+    signatureValid = verifyLemonSqueezyWebhookSignature(rawBody, lemonSignature, secret);
+  }
+
+  if (!signatureValid) {
     return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401 });
   }
 
+  let payload: unknown;
+
   try {
-    const event = parseWebhookPayload(rawBody);
-
-    if (event.meta.event_name === "order_created" || event.meta.event_name === "subscription_created") {
-      const email = event.data.attributes.user_email ?? String(event.data.attributes.custom_data?.email ?? "");
-      if (email) {
-        await createPurchase({
-          email: email.toLowerCase(),
-          orderId: event.data.id,
-          source: "lemonsqueezy"
-        });
-      }
-    }
-
-    return NextResponse.json({ received: true });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error: "Webhook parse error",
-        details: error instanceof Error ? error.message : "Unknown error"
-      },
-      { status: 400 }
-    );
+    payload = JSON.parse(rawBody);
+  } catch {
+    return NextResponse.json({ error: "Invalid webhook JSON" }, { status: 400 });
   }
+
+  const purchase = extractPurchaseFromWebhook(payload);
+
+  if (!purchase) {
+    return NextResponse.json({ received: true, ignored: true });
+  }
+
+  await savePurchase({
+    email: purchase.email,
+    provider: purchase.provider,
+    customerId: purchase.customerId,
+    orderId: purchase.orderId,
+    raw: purchase.raw
+  });
+
+  return NextResponse.json({ received: true, stored: true });
 }

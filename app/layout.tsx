@@ -1,50 +1,48 @@
 import type { Metadata } from "next";
-import "./globals.css";
+import type { ReactNode } from "react";
+
+import "@/app/globals.css";
+
+const siteName = "jwt-security-scanner";
+const siteDescription =
+  "Automated JWT vulnerability scanner that crawls web apps for weak secrets, algorithm confusion, and improper token validation before attackers do.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://jwt-security-scanner.com"),
-  title: "JWT Security Scanner | Continuous JWT Vulnerability Detection",
-  description:
-    "Automated JWT scanner that crawls your web app, detects implementation flaws, and ships actionable fixes for engineering teams.",
+  title: {
+    default: "JWT Security Scanner | Continuous JWT Auth Vulnerability Detection",
+    template: "%s | JWT Security Scanner"
+  },
+  description: siteDescription,
   keywords: [
+    "JWT scanner",
     "JWT security",
-    "token vulnerability scanner",
+    "auth vulnerability scanner",
     "algorithm confusion",
-    "web app security",
-    "CI/CD security checks"
+    "weak JWT secret detection",
+    "CI security"
   ],
   openGraph: {
-    title: "JWT Security Scanner",
-    description:
-      "Find weak JWT secrets, algorithm confusion bugs, and broken validation flows before attackers do.",
-    url: "https://jwt-security-scanner.com",
-    siteName: "JWT Security Scanner",
-    images: [
-      {
-        url: "/og-image.svg",
-        width: 1200,
-        height: 630,
-        alt: "JWT Security Scanner dashboard preview"
-      }
-    ],
-    type: "website"
+    type: "website",
+    siteName,
+    title: "JWT Security Scanner | Continuous JWT Auth Vulnerability Detection",
+    description: siteDescription,
+    url: "https://jwt-security-scanner.dev"
   },
   twitter: {
     card: "summary_large_image",
     title: "JWT Security Scanner",
-    description:
-      "Continuous JWT vulnerability checks with developer-ready remediation guidance.",
-    images: ["/og-image.svg"]
+    description: siteDescription
   },
-  alternates: {
-    canonical: "/"
+  robots: {
+    index: true,
+    follow: true
   }
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default function RootLayout({ children }: { children: ReactNode }): ReactNode {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="antialiased">{children}</body>
     </html>
   );
 }

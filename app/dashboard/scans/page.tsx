@@ -1,79 +1,113 @@
-"use client";
-
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ScanForm } from "@/components/scan-form";
+import { redirect } from "next/navigation";
+import { z } from "zod";
 
-type ScanItem = {
-  id: string;
-  targetUrl: string;
-  status: "queued" | "running" | "completed" | "failed";
-  startedAt: string;
-  summary?: { score: number };
-  vulnerabilities: Array<{ severity: "critical" | "high" | "medium" | "low" }>;
-};
+import { createScan, listScans } from "@/lib/database";
+import { requirePaidPageAccess } from "@/lib/auth";
+import { scheduleScan } from "@/lib/scanner/scan-runner";
 
-export default function ScansPage() {
-  const [scans, setScans] = useState<ScanItem[]>([]);
-  const [error, setError] = useState<string | null>(null);
+const scanInputSchema = z.object({
+  targetUrl: z.string().url("Enter a full URL including https://")
+});
 
-  async function loadScans() {
-    try {
-      const response = await fetch("/api/scans", { cache: "no-store" });
-      if (!response.ok) {
-        throw new Error("Failed to load scans");
-      }
-      const body = (await response.json()) as { scans: ScanItem[] };
-      setScans(body.scans);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load scans");
-    }
+async function runScanAction(formData: FormData): Promise<void> {
+  "use server";
+
+  const session = await requirePaidPageAccess();
+
+  const parsed = scanInputSchema.safeParse({
+    targetUrl: formData.get("targetUrl")
+  });
+
+  if (!parsed.success) {
+    redirect("/dashboard/scans?error=invalid-url");
   }
 
-  useEffect(() => {
-    loadScans();
-  }, []);
+  const scan = await createScan(parsed.data.targetUrl, session.email);
+  scheduleScan(scan.id, parsed.data.targetUrl);
+
+  redirect(`/dashboard/scans/${scan.id}`);
+}
+
+function statusBadgeClass(status: string): string {
+  switch (status) {
+    case "completed":
+      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-200";
+    case "running":
+      return "border-cyan-500/40 bg-cyan-500/10 text-cyan-200";
+    case "failed":
+      return "border-red-500/40 bg-red-500/10 text-red-200";
+    default:
+      return "border-slate-600 bg-slate-700/30 text-slate-200";
+  }
+}
+
+export default async function ScansPage() {
+  const scans = await listScans(100);
 
   return (
-    <main className="container" style={{ padding: "1.2rem 0 2rem", display: "grid", gap: "1rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-        <div>
-          <p className="muted" style={{ margin: 0 }}>Scanner execution</p>
-          <h1 style={{ margin: "0.2rem 0 0" }}>JWT Scans</h1>
+    <section className="space-y-6">
+      <article className="rounded-xl border border-slate-800 bg-slate-950/70 p-5">
+        <h2 className="text-lg font-semibold text-white">Start a new JWT scan</h2>
+        <p className="mt-2 text-sm text-slate-300">
+          Enter your deployed app URL. The scanner crawls your app and checks JWT handling, cookie flags, token claims, and header validation patterns.
+        </p>
+
+        <form action={runScanAction} className="mt-4 flex flex-col gap-3 md:flex-row">
+          <input
+            name="targetUrl"
+            required
+            type="url"
+            placeholder="https://app.example.com"
+            className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-cyan-400"
+          />
+          <button type="submit" className="rounded-md bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300">
+            Launch Scan
+          </button>
+        </form>
+      </article>
+
+      <article className="rounded-xl border border-slate-800 bg-slate-950/70 p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-white">Recent scans</h2>
+          <span className="text-xs text-slate-400">{scans.length} total</span>
         </div>
-        <Link href="/dashboard" className="btn btn-secondary">Back to Dashboard</Link>
-      </div>
-
-      <ScanForm onCreated={(scan) => setScans((current) => [scan as ScanItem, ...current])} />
-
-      <section className="card" style={{ padding: "1rem" }}>
-        <h2 style={{ margin: "0 0 0.7rem" }}>Scan history</h2>
-        {error ? <p style={{ color: "#ff8f87" }}>{error}</p> : null}
 
         {scans.length === 0 ? (
-          <p className="muted" style={{ marginBottom: 0 }}>No scans have been created yet.</p>
+          <p className="mt-4 text-sm text-slate-300">No scans yet. Launch your first scan above.</p>
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table className="table">
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
               <thead>
-                <tr>
-                  <th>Target</th>
-                  <th>Status</th>
-                  <th>Findings</th>
-                  <th>Score</th>
-                  <th></th>
+                <tr className="border-b border-slate-800 text-slate-400">
+                  <th className="px-3 py-2 font-medium">Target</th>
+                  <th className="px-3 py-2 font-medium">Status</th>
+                  <th className="px-3 py-2 font-medium">Score</th>
+                  <th className="px-3 py-2 font-medium">Critical/High</th>
+                  <th className="px-3 py-2 font-medium">Created</th>
+                  <th className="px-3 py-2 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {scans.map((scan) => (
-                  <tr key={scan.id}>
-                    <td>{scan.targetUrl}</td>
-                    <td>{scan.status}</td>
-                    <td>{scan.vulnerabilities.length}</td>
-                    <td>{scan.summary?.score ?? "-"}</td>
-                    <td>
-                      <Link href={`/dashboard/scans/${scan.id}`} className="btn btn-secondary" style={{ display: "inline-block" }}>
-                        Open
+                  <tr key={scan.id} className="border-b border-slate-900/80 text-slate-200">
+                    <td className="px-3 py-3">{scan.targetUrl}</td>
+                    <td className="px-3 py-3">
+                      <span className={`rounded-full border px-2 py-1 text-xs font-semibold uppercase ${statusBadgeClass(scan.status)}`}>
+                        {scan.status}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3">{scan.summary.securityScore}</td>
+                    <td className="px-3 py-3">
+                      {scan.summary.critical}/{scan.summary.high}
+                    </td>
+                    <td className="px-3 py-3">{new Date(scan.createdAt).toLocaleString()}</td>
+                    <td className="px-3 py-3">
+                      <Link
+                        href={`/dashboard/scans/${scan.id}`}
+                        className="rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-400 hover:text-cyan-100"
+                      >
+                        View report
                       </Link>
                     </td>
                   </tr>
@@ -82,7 +116,7 @@ export default function ScansPage() {
             </table>
           </div>
         )}
-      </section>
-    </main>
+      </article>
+    </section>
   );
 }

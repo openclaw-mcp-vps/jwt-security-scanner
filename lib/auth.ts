@@ -1,80 +1,146 @@
+import jwt from "jsonwebtoken";
 import { cookies } from "next/headers";
-import { hasActivePurchase } from "@/lib/database";
+import { redirect } from "next/navigation";
+import { NextRequest, NextResponse } from "next/server";
 
-const USER_COOKIE = "jwt_scanner_user";
-const PAID_COOKIE = "jwt_scanner_paid";
+const ACCESS_COOKIE_NAME = "jwt_scanner_access";
+const ACCESS_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
-export async function getSession() {
-  const jar = await cookies();
-  const email = jar.get(USER_COOKIE)?.value;
-  const paidCookie = jar.get(PAID_COOKIE)?.value === "true";
-
-  return {
-    email,
-    paidCookie
-  };
+export interface PaidAccessSession {
+  email: string;
+  provider: "stripe" | "lemonsqueezy";
+  purchasedAt: string;
+  iat: number;
+  exp: number;
 }
 
-export async function setSession(email: string) {
-  const jar = await cookies();
-  jar.set(USER_COOKIE, email.trim().toLowerCase(), {
+function getSigningSecret(): string {
+  return process.env.STRIPE_WEBHOOK_SECRET || "dev-only-secret-change-me";
+}
+
+export function createPaidAccessToken(input: {
+  email: string;
+  provider: "stripe" | "lemonsqueezy";
+  purchasedAt: string;
+}): string {
+  return jwt.sign(
+    {
+      email: input.email,
+      provider: input.provider,
+      purchasedAt: input.purchasedAt
+    },
+    getSigningSecret(),
+    {
+      algorithm: "HS256",
+      expiresIn: ACCESS_MAX_AGE_SECONDS
+    }
+  );
+}
+
+export function verifyPaidAccessToken(token: string): PaidAccessSession | null {
+  try {
+    const decoded = jwt.verify(token, getSigningSecret());
+
+    if (!decoded || typeof decoded !== "object") {
+      return null;
+    }
+
+    const email = typeof decoded.email === "string" ? decoded.email : null;
+    const provider = decoded.provider === "stripe" || decoded.provider === "lemonsqueezy" ? decoded.provider : null;
+    const purchasedAt = typeof decoded.purchasedAt === "string" ? decoded.purchasedAt : null;
+
+    if (!email || !provider || !purchasedAt) {
+      return null;
+    }
+
+    return {
+      email,
+      provider,
+      purchasedAt,
+      iat: typeof decoded.iat === "number" ? decoded.iat : 0,
+      exp: typeof decoded.exp === "number" ? decoded.exp : 0
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getPaidSessionFromRequest(request: NextRequest): PaidAccessSession | null {
+  const token = request.cookies.get(ACCESS_COOKIE_NAME)?.value;
+
+  if (!token) {
+    return null;
+  }
+
+  return verifyPaidAccessToken(token);
+}
+
+export function requirePaidApiAccess(request: NextRequest): PaidAccessSession | NextResponse {
+  const session = getPaidSessionFromRequest(request);
+
+  if (!session) {
+    return NextResponse.json(
+      {
+        error: "Paid access required",
+        hint: "Complete checkout and unlock access with your receipt email on the landing page."
+      },
+      { status: 402 }
+    );
+  }
+
+  return session;
+}
+
+export async function requirePaidPageAccess(): Promise<PaidAccessSession> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(ACCESS_COOKIE_NAME)?.value;
+
+  if (!token) {
+    redirect("/?paywall=locked");
+  }
+
+  const session = verifyPaidAccessToken(token);
+
+  if (!session) {
+    redirect("/?paywall=locked");
+  }
+
+  return session;
+}
+
+export function attachPaidAccessCookie(
+  response: NextResponse,
+  session: {
+    email: string;
+    provider: "stripe" | "lemonsqueezy";
+    purchasedAt: string;
+  }
+): NextResponse {
+  const token = createPaidAccessToken(session);
+
+  response.cookies.set({
+    name: ACCESS_COOKIE_NAME,
+    value: token,
     httpOnly: true,
-    secure: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 60 * 24 * 30
+    maxAge: ACCESS_MAX_AGE_SECONDS
   });
+
+  return response;
 }
 
-export async function clearSession() {
-  const jar = await cookies();
-  jar.delete(USER_COOKIE);
-  jar.delete(PAID_COOKIE);
-}
+export function clearPaidAccessCookie(response: NextResponse): NextResponse {
+  response.cookies.set({
+    name: ACCESS_COOKIE_NAME,
+    value: "",
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0
+  });
 
-export async function refreshPaidCookie(email: string) {
-  const paid = await hasActivePurchase(email);
-  const jar = await cookies();
-
-  if (paid) {
-    jar.set(PAID_COOKIE, "true", {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 30
-    });
-  } else {
-    jar.delete(PAID_COOKIE);
-  }
-
-  return paid;
-}
-
-export type PaidAccessResult =
-  | {
-      allowed: true;
-      email: string;
-    }
-  | {
-      allowed: false;
-      reason: string;
-    };
-
-export async function requirePaidAccess(): Promise<PaidAccessResult> {
-  const session = await getSession();
-  if (!session.email) {
-    return { allowed: false, reason: "Please sign in with your work email first." };
-  }
-
-  if (session.paidCookie) {
-    return { allowed: true, email: session.email };
-  }
-
-  const paid = await refreshPaidCookie(session.email);
-  if (!paid) {
-    return { allowed: false, reason: "This feature requires an active paid subscription." };
-  }
-
-  return { allowed: true, email: session.email };
+  return response;
 }

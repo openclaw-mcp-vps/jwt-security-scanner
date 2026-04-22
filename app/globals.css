@@ -1,16 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0d1117;
-  --surface: #111827;
-  --surface-soft: #161f2c;
-  --border: #273244;
-  --text: #e6edf3;
-  --text-muted: #9ca8b8;
-  --primary: #2f81f7;
-  --danger: #f85149;
-  --warning: #d29922;
-  --success: #3fb950;
+  color-scheme: dark;
 }
 
 * {
@@ -20,94 +11,21 @@
 html,
 body {
   margin: 0;
+  padding: 0;
   min-height: 100%;
-  background: radial-gradient(circle at top right, #142238 0%, #0d1117 45%);
-  color: var(--text);
-  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+  background: #0d1117;
+  color: #e6edf3;
+}
+
+body {
+  font-family: "Geist", "Inter", "Segoe UI", sans-serif;
+  background-image:
+    radial-gradient(circle at 20% -10%, rgba(56, 139, 253, 0.2), transparent 50%),
+    radial-gradient(circle at 80% -20%, rgba(47, 129, 247, 0.17), transparent 46%),
+    linear-gradient(180deg, #0d1117 0%, #0b121f 100%);
 }
 
 a {
   color: inherit;
   text-decoration: none;
-}
-
-input,
-button,
-select,
-textarea {
-  font: inherit;
-}
-
-.container {
-  width: min(1120px, 92vw);
-  margin: 0 auto;
-}
-
-.card {
-  background: linear-gradient(180deg, #111827 0%, #101722 100%);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-}
-
-.btn {
-  border-radius: 10px;
-  padding: 0.72rem 1rem;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-primary {
-  background: var(--primary);
-  color: #ffffff;
-}
-
-.btn-primary:hover {
-  background: #226ad8;
-}
-
-.btn-secondary {
-  background: #1a2433;
-  border-color: #2a3a52;
-  color: var(--text);
-}
-
-.btn-secondary:hover {
-  background: #202d40;
-}
-
-.badge {
-  border: 1px solid #264a8f;
-  color: #8ab4ff;
-  background: rgba(47, 129, 247, 0.12);
-  border-radius: 999px;
-  padding: 0.2rem 0.6rem;
-  font-size: 0.8rem;
-}
-
-.grid-auto {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-}
-
-.section-title {
-  font-size: clamp(1.4rem, 3vw, 2.2rem);
-  margin: 0 0 0.8rem;
-}
-
-.muted {
-  color: var(--text-muted);
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.table th,
-.table td {
-  border-bottom: 1px solid #223248;
-  text-align: left;
-  padding: 0.75rem;
 }

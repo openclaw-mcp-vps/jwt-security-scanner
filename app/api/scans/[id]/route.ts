@@ -1,20 +1,36 @@
-import { NextResponse } from "next/server";
-import { requirePaidAccess } from "@/lib/auth";
+import { NextRequest, NextResponse } from "next/server";
+
+import { requirePaidApiAccess } from "@/lib/auth";
 import { getScanById } from "@/lib/database";
 
-export const runtime = "nodejs";
+interface ScanByIdRouteContext {
+  params: Promise<{
+    id: string;
+  }>;
+}
 
-export async function GET(_: Request, context: { params: Promise<{ id: string }> }) {
-  const access = await requirePaidAccess();
-  if (!access.allowed) {
-    return NextResponse.json({ error: access.reason }, { status: 403 });
+export async function GET(request: NextRequest, context: ScanByIdRouteContext): Promise<NextResponse> {
+  const paidSession = requirePaidApiAccess(request);
+
+  if (paidSession instanceof NextResponse) {
+    return paidSession;
   }
 
   const { id } = await context.params;
   const scan = await getScanById(id);
-  if (!scan || scan.userEmail !== access.email) {
+
+  if (!scan) {
     return NextResponse.json({ error: "Scan not found" }, { status: 404 });
   }
 
-  return NextResponse.json(scan);
+  return NextResponse.json(
+    {
+      scan
+    },
+    {
+      headers: {
+        "cache-control": "no-store"
+      }
+    }
+  );
 }

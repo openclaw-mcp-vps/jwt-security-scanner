@@ -1,127 +1,273 @@
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 
-export type VulnerabilitySeverity = "critical" | "high" | "medium" | "low";
+export type ScanStatus = "queued" | "running" | "completed" | "failed";
+export type VulnerabilitySeverity = "critical" | "high" | "medium" | "low" | "info";
 
-export interface Vulnerability {
+export interface VulnerabilityRecord {
   id: string;
   title: string;
   severity: VulnerabilitySeverity;
-  category: "secret" | "algorithm" | "validation" | "transport" | "storage" | "implementation";
   description: string;
-  evidence: string;
+  location: string;
   recommendation: string;
+  evidence?: string;
+  cwe?: string;
+  owasp?: string;
+}
+
+export interface ScanSummary {
+  securityScore: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  info: number;
 }
 
 export interface ScanRecord {
   id: string;
-  userEmail: string;
   targetUrl: string;
-  status: "queued" | "running" | "completed" | "failed";
-  startedAt: string;
+  createdBy: string;
+  status: ScanStatus;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
   completedAt?: string;
-  summary?: {
-    totalPages: number;
-    totalTokens: number;
-    score: number;
-  };
-  vulnerabilities: Vulnerability[];
+  pagesScanned: number;
+  vulnerabilities: VulnerabilityRecord[];
+  summary: ScanSummary;
+  findings: string[];
   error?: string;
 }
 
 export interface PurchaseRecord {
   id: string;
   email: string;
-  source: "lemonsqueezy";
-  orderId: string;
+  provider: "stripe" | "lemonsqueezy";
+  customerId?: string;
+  orderId?: string;
   createdAt: string;
+  raw?: unknown;
 }
 
-interface DatabaseShape {
+interface DatabaseState {
   scans: ScanRecord[];
   purchases: PurchaseRecord[];
 }
 
-const dbPath = path.join(process.cwd(), "data", "db.json");
-let writeLock: Promise<void> = Promise.resolve();
+const DATA_DIR = path.join(process.cwd(), "data");
+const DB_FILE = path.join(DATA_DIR, "database.json");
 
-async function ensureDbFile() {
+const DEFAULT_STATE: DatabaseState = {
+  scans: [],
+  purchases: []
+};
+
+let writeChain: Promise<void> = Promise.resolve();
+
+async function ensureDbFile(): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+
   try {
-    await fs.access(dbPath);
+    await fs.access(DB_FILE);
   } catch {
-    await fs.mkdir(path.dirname(dbPath), { recursive: true });
-    await fs.writeFile(dbPath, JSON.stringify({ scans: [], purchases: [] }, null, 2), "utf-8");
+    await fs.writeFile(DB_FILE, JSON.stringify(DEFAULT_STATE, null, 2), "utf8");
   }
 }
 
-async function readDb(): Promise<DatabaseShape> {
+async function readDb(): Promise<DatabaseState> {
   await ensureDbFile();
-  const raw = await fs.readFile(dbPath, "utf-8");
-  return JSON.parse(raw) as DatabaseShape;
+
+  const raw = await fs.readFile(DB_FILE, "utf8");
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<DatabaseState>;
+
+    return {
+      scans: Array.isArray(parsed.scans) ? parsed.scans : [],
+      purchases: Array.isArray(parsed.purchases) ? parsed.purchases : []
+    };
+  } catch {
+    return structuredClone(DEFAULT_STATE);
+  }
 }
 
-function enqueueWrite(task: () => Promise<void>) {
-  writeLock = writeLock.then(task).catch(() => Promise.resolve());
-  return writeLock;
+async function writeDb(state: DatabaseState): Promise<void> {
+  await ensureDbFile();
+  await fs.writeFile(DB_FILE, JSON.stringify(state, null, 2), "utf8");
 }
 
-async function writeDb(data: DatabaseShape) {
-  await enqueueWrite(async () => {
-    await fs.writeFile(dbPath, JSON.stringify(data, null, 2), "utf-8");
+async function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = writeChain.then(fn, fn);
+  writeChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+function defaultSummary(): ScanSummary {
+  return {
+    securityScore: 100,
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    info: 0
+  };
+}
+
+export async function listScans(limit = 50): Promise<ScanRecord[]> {
+  const state = await readDb();
+
+  return state.scans
+    .slice()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, limit);
+}
+
+export async function getScanById(id: string): Promise<ScanRecord | null> {
+  const state = await readDb();
+  return state.scans.find((scan) => scan.id === id) ?? null;
+}
+
+export async function createScan(targetUrl: string, createdBy: string): Promise<ScanRecord> {
+  return withWriteLock(async () => {
+    const state = await readDb();
+    const timestamp = new Date().toISOString();
+
+    const scan: ScanRecord = {
+      id: randomUUID(),
+      targetUrl,
+      createdBy,
+      status: "queued",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      pagesScanned: 0,
+      vulnerabilities: [],
+      summary: defaultSummary(),
+      findings: []
+    };
+
+    state.scans.push(scan);
+    await writeDb(state);
+
+    return scan;
   });
 }
 
-export function createId(prefix: string) {
-  return `${prefix}_${crypto.randomBytes(7).toString("hex")}`;
+export async function markScanRunning(id: string): Promise<void> {
+  await withWriteLock(async () => {
+    const state = await readDb();
+    const target = state.scans.find((scan) => scan.id === id);
+
+    if (!target) {
+      return;
+    }
+
+    const timestamp = new Date().toISOString();
+    target.status = "running";
+    target.startedAt = timestamp;
+    target.updatedAt = timestamp;
+
+    await writeDb(state);
+  });
 }
 
-export async function createScan(scan: Omit<ScanRecord, "id">) {
-  const db = await readDb();
-  const created: ScanRecord = { ...scan, id: createId("scan") };
-  db.scans.unshift(created);
-  await writeDb(db);
-  return created;
+export interface CompleteScanInput {
+  pagesScanned: number;
+  vulnerabilities: VulnerabilityRecord[];
+  summary: ScanSummary;
+  findings: string[];
 }
 
-export async function updateScan(id: string, patch: Partial<ScanRecord>) {
-  const db = await readDb();
-  const idx = db.scans.findIndex((s) => s.id === id);
-  if (idx < 0) {
-    return null;
-  }
-  db.scans[idx] = { ...db.scans[idx], ...patch };
-  await writeDb(db);
-  return db.scans[idx];
+export async function markScanCompleted(id: string, input: CompleteScanInput): Promise<void> {
+  await withWriteLock(async () => {
+    const state = await readDb();
+    const target = state.scans.find((scan) => scan.id === id);
+
+    if (!target) {
+      return;
+    }
+
+    const timestamp = new Date().toISOString();
+
+    target.status = "completed";
+    target.completedAt = timestamp;
+    target.updatedAt = timestamp;
+    target.pagesScanned = input.pagesScanned;
+    target.vulnerabilities = input.vulnerabilities;
+    target.summary = input.summary;
+    target.findings = input.findings;
+    target.error = undefined;
+
+    await writeDb(state);
+  });
 }
 
-export async function getScansByUser(userEmail: string) {
-  const db = await readDb();
-  return db.scans.filter((scan) => scan.userEmail === userEmail);
+export async function markScanFailed(id: string, error: string): Promise<void> {
+  await withWriteLock(async () => {
+    const state = await readDb();
+    const target = state.scans.find((scan) => scan.id === id);
+
+    if (!target) {
+      return;
+    }
+
+    const timestamp = new Date().toISOString();
+    target.status = "failed";
+    target.updatedAt = timestamp;
+    target.completedAt = timestamp;
+    target.error = error;
+
+    await writeDb(state);
+  });
 }
 
-export async function getScanById(id: string) {
-  const db = await readDb();
-  return db.scans.find((scan) => scan.id === id) ?? null;
+export async function savePurchase(record: Omit<PurchaseRecord, "id" | "createdAt">): Promise<PurchaseRecord> {
+  return withWriteLock(async () => {
+    const state = await readDb();
+    const normalizedEmail = record.email.trim().toLowerCase();
+    const timestamp = new Date().toISOString();
+
+    const purchase: PurchaseRecord = {
+      id: randomUUID(),
+      email: normalizedEmail,
+      provider: record.provider,
+      customerId: record.customerId,
+      orderId: record.orderId,
+      createdAt: timestamp,
+      raw: record.raw
+    };
+
+    state.purchases = state.purchases.filter((existing) => {
+      if (existing.email !== normalizedEmail) {
+        return true;
+      }
+
+      if (record.orderId && existing.orderId === record.orderId) {
+        return false;
+      }
+
+      return existing.provider !== record.provider;
+    });
+
+    state.purchases.push(purchase);
+    await writeDb(state);
+
+    return purchase;
+  });
 }
 
-export async function createPurchase(input: Omit<PurchaseRecord, "id" | "createdAt">) {
-  const db = await readDb();
-  const existing = db.purchases.find((p) => p.orderId === input.orderId);
-  if (existing) {
-    return existing;
-  }
-  const created: PurchaseRecord = {
-    ...input,
-    id: createId("pay"),
-    createdAt: new Date().toISOString()
-  };
-  db.purchases.unshift(created);
-  await writeDb(db);
-  return created;
-}
+export async function getPurchaseByEmail(email: string): Promise<PurchaseRecord | null> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const state = await readDb();
 
-export async function hasActivePurchase(email: string) {
-  const db = await readDb();
-  return db.purchases.some((p) => p.email.toLowerCase() === email.toLowerCase());
+  return (
+    state.purchases
+      .filter((purchase) => purchase.email === normalizedEmail)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
+  );
 }

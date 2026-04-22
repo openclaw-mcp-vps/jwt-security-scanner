@@ -11,7 +11,7 @@ NICHE: security-tools
 PRICE: $$14/mo
 
 ARCHITECTURE SPEC:
-Next.js SaaS with a Node.js scanner service that crawls web apps to detect JWT vulnerabilities. The frontend handles user management, scan configuration, and results visualization while the backend service performs deep JWT security analysis including secret strength, algorithm validation, and implementation flaws.
+Next.js SaaS with a Node.js scanning engine that crawls web apps to detect JWT vulnerabilities. Features a dashboard for scan results, CI/CD integration via webhooks/APIs, and automated scheduling with real-time notifications.
 
 PLANNED FILES:
 - app/page.tsx
@@ -21,17 +21,18 @@ PLANNED FILES:
 - app/api/scans/route.ts
 - app/api/scans/[id]/route.ts
 - app/api/webhooks/lemonsqueezy/route.ts
-- components/scan-form.tsx
-- components/vulnerability-report.tsx
-- components/pricing-table.tsx
+- app/api/integrations/github/route.ts
 - lib/scanner/jwt-analyzer.ts
 - lib/scanner/crawler.ts
 - lib/scanner/vulnerability-detector.ts
 - lib/auth.ts
 - lib/database.ts
 - lib/lemonsqueezy.ts
+- components/scan-results.tsx
+- components/vulnerability-card.tsx
+- components/pricing-table.tsx
 
-DEPENDENCIES: next, tailwindcss, prisma, @prisma/client, next-auth, @lemonsqueezy/lemonsqueezy.js, puppeteer, jsonwebtoken, crypto, axios, cheerio, zod, lucide-react, @radix-ui/react-dialog, @radix-ui/react-select, recharts
+DEPENDENCIES: next, tailwindcss, prisma, @prisma/client, next-auth, @lemonsqueezy/lemonsqueezy.js, puppeteer, jsonwebtoken, crypto, axios, zod, recharts, lucide-react, @radix-ui/react-dialog, @radix-ui/react-select
 
 REQUIREMENTS:
 - Next.js 15 with App Router (app/ directory)
@@ -39,7 +40,7 @@ REQUIREMENTS:
 - Tailwind CSS v4
 - shadcn/ui components (npx shadcn@latest init, then add needed components)
 - Dark theme ONLY — background #0d1117, no light mode
-- Lemon Squeezy checkout overlay for payments
+- Stripe Payment Link for payments (hosted checkout — use the URL directly as the Buy button href)
 - Landing page that converts: hero, problem, solution, pricing, FAQ
 - The actual tool/feature behind a paywall (cookie-based access after purchase)
 - Mobile responsive
@@ -59,9 +60,13 @@ REQUIREMENTS:
   to package.json dependencies and re-run npm install + npm run build until it passes.
 
 ENVIRONMENT VARIABLES (create .env.example):
-- NEXT_PUBLIC_LEMON_SQUEEZY_STORE_ID
-- NEXT_PUBLIC_LEMON_SQUEEZY_PRODUCT_ID
-- LEMON_SQUEEZY_WEBHOOK_SECRET
+- NEXT_PUBLIC_STRIPE_PAYMENT_LINK  (full URL, e.g. https://buy.stripe.com/test_XXX)
+- NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY  (pk_test_... or pk_live_...)
+- STRIPE_WEBHOOK_SECRET  (set when webhook is wired)
+
+BUY BUTTON RULE: the Buy button's href MUST be `process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK`
+used as-is — do NOT construct URLs from a product ID, do NOT prepend any base URL,
+do NOT wrap it in an embed iframe. The link opens Stripe's hosted checkout directly.
 
 After creating all files:
 1. Run: npm install
@@ -71,8 +76,3 @@ After creating all files:
 
 Do NOT use placeholder text. Write real, helpful content for the landing page
 and the tool itself. The tool should actually work and provide value.
-
-
-PREVIOUS ATTEMPT FAILED WITH:
-Codex timed out after 600s
-Please fix the above errors and regenerate.
